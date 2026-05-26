@@ -41,7 +41,7 @@ const ReturnsManagement = () => {
   const { data: returns, isLoading } = useAdminReturns();
   const updateReturn = useUpdateReturn();
   
-  const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
+  const [filter, setFilter] = useState<ReturnStatus | 'all'>('in_review');
   const [selected, setSelected] = useState<ReturnRow | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [adminNotes, setAdminNotes] = useState('');
