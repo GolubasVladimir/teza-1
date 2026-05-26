@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Wrench, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Hammer, PackageCheck, Search, Eye, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import {
@@ -35,7 +36,6 @@ const WarrantyManagement = () => {
   const { data: warranties, isLoading } = useAdminWarranties();
   const updateWarranty = useUpdateWarranty();
   
-  // Implicit setat pe statusul 'new' ("În așteptare") la intrarea în pagină
   const [filter, setFilter] = useState<WarrantyStatus | 'all'>('new');
   const [selected, setSelected] = useState<WarrantyRow | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -101,7 +101,7 @@ const WarrantyManagement = () => {
 
   return (
     <div className="space-y-6">
-      {/* Carduri mari de statistici animate tip clienți/comenzi */}
+      {/* Statistici animate ca în PurchaseOrderManagement */}
       {stats && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-10 gap-3">
           <motion.div
@@ -132,12 +132,12 @@ const WarrantyManagement = () => {
         </div>
       )}
 
-      {/* Zonă de Control & Căutare identică cu Retururi */}
+      {/* Zona Control Filtre & Căutare compactă */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h2 className="text-lg font-semibold text-foreground">Cereri de Garanție</h2>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto">
           
-          {/* Căutare cu buton de ștergere rapidă (X) */}
+          {/* Căutare cu ștergere rapidă (X) */}
           <div className="relative flex-1 sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -158,22 +158,22 @@ const WarrantyManagement = () => {
             )}
           </div>
 
-          {/* Selector Status tip Chenar Dropdown în colț */}
+          {/* Selector Status Dropdown în colț */}
           <Select value={filter} onValueChange={(v) => setFilter(v as WarrantyStatus | 'all')}>
             <SelectTrigger className="w-full sm:w-40">
               <SelectValue placeholder="Filtrează status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Toate Statusurile</SelectItem>
-              {Object.entries(statusConfig).map(([status, config]) => (
-                <SelectItem key={status} value={status}>{warrantyStatusLabel[status]}</SelectItem>
+              {Object.entries(statusConfig).map(([status]) => (
+                <SelectItem key={status} value={status}>{warrantyStatusLabel[status as WarrantyStatus]}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       </div>
 
-      {/* Tabel cu înregistrări administrative curate */}
+      {/* Tabel Date administrative curate */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-12 text-center">
@@ -240,7 +240,7 @@ const WarrantyManagement = () => {
         )}
       </div>
 
-      {/* POPUP MODAL CENTRALIZAT PENTRU DETALII (Model perfect integrat) */}
+      {/* POPUP MODAL CENTRALIZAT (Fără erori de render) */}
       <Dialog open={isModalOpen} onOpenChange={(open) => { if (!open) { setIsModalOpen(false); setSelected(null); } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -251,7 +251,6 @@ const WarrantyManagement = () => {
 
           {selected && (
             <div className="space-y-5 pt-2">
-              {/* Informații Dispozitiv în Modal */}
               <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-muted/40 border border-border/40 text-sm">
                 <div>
                   <div className="text-xs text-muted-foreground">Produs</div>
