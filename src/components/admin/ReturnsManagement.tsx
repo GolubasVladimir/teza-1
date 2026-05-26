@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, ChevronDown } from 'lucide-react';
+import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -20,7 +20,7 @@ import { useAdminReturns, useUpdateReturn, type ReturnRow, type ReturnStatus } f
 import { formatPrice } from '@/lib/currency';
 
 const statusConfig: Record<ReturnStatus, { icon: typeof Clock; color: string; bg: string; label: string }> = {
-  new: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', label: 'Nouă' },
+  new: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', label: 'În așteptare' },
   in_review: { icon: Package, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'În analiză' },
   awaiting_pickup: { icon: Truck, color: 'text-purple-600', bg: 'bg-purple-100 dark:bg-purple-900/30', label: 'Așteptare ridicare' },
   received: { icon: CheckCircle, color: 'text-cyan-600', bg: 'bg-cyan-100 dark:bg-cyan-900/30', label: 'Recepționat' },
@@ -31,11 +31,16 @@ const statusConfig: Record<ReturnStatus, { icon: typeof Clock; color: string; bg
 const ReturnsManagement = () => {
   const { data: returns, isLoading } = useAdminReturns();
   const updateReturn = useUpdateReturn();
+  
+  // 1. Statusul implicit la intrare setat pe 'new' ("În așteptare")
   const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
   const [selected, setSelected] = useState<ReturnRow | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   const [refundAmount, setRefundAmount] = useState('');
   const [newStatus, setNewStatus] = useState<ReturnStatus>('new');
+  
+  // Stare nouă pentru bara de căutare
+  const [searchQuery, setSearchQuery] = useState('');
 
   const handleOpen = (r: ReturnRow) => {
     if (selected?.id === r.id) {
@@ -125,7 +130,25 @@ const ReturnsManagement = () => {
     enabled: !!selected,
   });
 
-  const filtered = returns?.filter((r) => filter === 'all' || r.status === filter) ?? [];
+  // Filtrare combinată: Status + Bară de căutare extinsă (IMEI, ID, Email, Telefon, Produs)
+  const filtered = returns?.filter((r) => {
+    const matchesStatus = filter === 'all' || r.status === filter;
+    
+    if (!matchesStatus) return false;
+    if (!searchQuery) return true;
+
+    const query = searchQuery.toLowerCase();
+    const matchesImei = r.imei?.toLowerCase().includes(query);
+    const matchesId = r.id.toLowerCase().includes(query) || r.order_id.toLowerCase().includes(query);
+    const matchesProduct = r.product_name?.toLowerCase().includes(query);
+    const matchesEmail = orderDetails?.customer_email?.toLowerCase().includes(query);
+    
+    // Extragere telefon din adresa de livrare dacă există structurată
+    const shippingPhone = (orderDetails?.shipping_address as any)?.phone?.toLowerCase() || '';
+    const matchesPhone = shippingPhone.includes(query);
+
+    return matchesImei || matchesId || matchesProduct || matchesEmail || matchesPhone;
+  }) ?? [];
 
   const stats = returns?.reduce(
     (acc, r) => {
@@ -138,28 +161,46 @@ const ReturnsManagement = () => {
 
   return (
     <div className="space-y-6">
-      {/* Stats */}
+      {/* Structură Tab-uri Identică cu Comenzi Cumpărare */}
       {stats && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="flex flex-wrap gap-2 border-b border-border/60 pb-2">
           <button
             onClick={() => setFilter('all')}
-            className={`p-3 rounded-lg border text-left transition-colors ${filter === 'all' ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted/50'}`}
+            className={`px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 transition-all ${
+              filter === 'all' 
+                ? 'border-primary text-primary bg-primary/5' 
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
           >
-            <div className="text-xs text-muted-foreground">Toate</div>
-            <div className="text-xl font-bold">{stats.total}</div>
+            Toate ({stats.total})
           </button>
           {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
             <button
               key={s}
               onClick={() => setFilter(s)}
-              className={`p-3 rounded-lg border text-left transition-colors ${filter === s ? 'border-primary bg-primary/5' : 'border-border bg-card hover:bg-muted/50'}`}
+              className={`px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 transition-all ${
+                filter === s 
+                  ? 'border-primary text-primary bg-primary/5' 
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
             >
-              <div className={`text-xs ${statusConfig[s].color}`}>{statusConfig[s].label}</div>
-              <div className="text-xl font-bold">{stats[s]}</div>
+              {statusConfig[s].label} ({stats[s]})
             </button>
           ))}
         </div>
       )}
+
+      {/* 2. Bară de căutare cu placeholder-ul exact solicitat */}
+      <div className="relative max-w-md">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+        <Input
+          type="text"
+          placeholder="Caută IMEI, ID, email, telefon, produs..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="pl-9 bg-card border-border/60 text-sm focus-visible:ring-primary"
+        />
+      </div>
 
       {/* List */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
@@ -173,7 +214,7 @@ const ReturnsManagement = () => {
         ) : filtered.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground">
             <RotateCcw className="w-10 h-10 mx-auto mb-3 opacity-40" />
-            Nicio cerere de retur
+            Nicio cerere de retur găsită
           </div>
         ) : (
           <div className="divide-y divide-border/50">
@@ -188,16 +229,18 @@ const ReturnsManagement = () => {
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: i * 0.03 }}
                 >
-                  <button
+                  {/* 3. Titlul/Elementul complet din listă este complet interactiv pentru deschiderea paginii detaliate */}
+                  <div
                     onClick={() => handleOpen(r)}
-                    className="w-full p-4 hover:bg-muted/30 transition-colors text-left flex items-center gap-4"
+                    className="w-full p-4 hover:bg-muted/30 transition-colors text-left flex items-center gap-4 cursor-pointer"
                   >
                     <div className={`w-10 h-10 rounded-full ${cfg.bg} flex items-center justify-center flex-shrink-0`}>
                       <Icon className={`w-5 h-5 ${cfg.color}`} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium truncate">{r.product_name || 'Produs'}</span>
+                        {/* Clasa hover:underline adăugată pentru un comportament vizual nativ ca la Oferte Vânzători */}
+                        <span className="font-medium truncate text-foreground hover:underline">{r.product_name || 'Produs'}</span>
                         {r.imei && (
                           <span className="text-xs font-mono text-muted-foreground hidden sm:inline">
                             IMEI: {r.imei}
@@ -212,7 +255,7 @@ const ReturnsManagement = () => {
                       {cfg.label}
                     </span>
                     <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-                  </button>
+                  </div>
                   {isOpen && selected && (
                     <div className="px-4 pb-6 pt-4 space-y-4 bg-muted/20 border-t border-border/40">
                       <div className="grid grid-cols-2 gap-3 p-3 rounded-lg bg-card text-sm">
