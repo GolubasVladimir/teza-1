@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, Search, Eye, Filter } from 'lucide-react';
+import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, Search, Eye, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,7 +38,7 @@ const ReturnsManagement = () => {
   const { data: returns, isLoading } = useAdminReturns();
   const updateReturn = useUpdateReturn();
   
-  // Implicit setat pe 'new' (În așteptare) la intrarea pe pagină
+  // Implicit pe statusul 'new' ("În așteptare") la intrarea în pagină
   const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
   const [selected, setSelected] = useState<ReturnRow | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -136,112 +136,137 @@ const ReturnsManagement = () => {
   const filtered = returns?.filter((r) => {
     const matchesStatus = filter === 'all' || r.status === filter;
     if (!matchesStatus) return false;
-    if (!searchQuery) return true;
+    
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
 
-    const query = searchQuery.toLowerCase();
     return (
-      r.imei?.toLowerCase().includes(query) ||
-      r.id.toLowerCase().includes(query) ||
-      r.order_id.toLowerCase().includes(query) ||
-      r.product_name?.toLowerCase().includes(query)
+      r.imei?.toLowerCase().includes(q) ||
+      r.id.toLowerCase().includes(q) ||
+      r.order_id.toLowerCase().includes(q) ||
+      r.product_name?.toLowerCase().includes(q)
     );
   }) ?? [];
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       
-      {/* Aliniere fixă ca la Comenzi: Dropdown Status în stânga și Bară de căutare în dreapta lui */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-        {/* Selectorul de Status tip Chenar Dropdown */}
-        <div className="w-full sm:w-[220px]">
+      {/* Aliniere și design exact ca în Comenzi Cumpărare (Filtre, Căutare, Aliniere text) */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h2 className="text-lg font-semibold text-foreground">Cereri de Retur</h2>
+        <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto">
+          
+          {/* Bara de căutare cu buton de ștergere instant (X) */}
+          <div className="relative flex-1 sm:w-80">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Caută IMEI, ID, email, telefon, produs..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 pr-9"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-muted rounded"
+                aria-label="Șterge căutarea"
+              >
+                <X className="w-3.5 h-3.5 text-muted-foreground" />
+              </button>
+            )}
+          </div>
+
+          {/* Selectorul de Status tip Chenar Dropdown din colț */}
           <Select value={filter} onValueChange={(v) => setFilter(v as ReturnStatus | 'all')}>
-            <SelectTrigger className="bg-card border-border/60 text-sm h-10">
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-muted-foreground" />
-                <SelectValue placeholder="Filtrează după status" />
-              </div>
+            <SelectTrigger className="w-full sm:w-40">
+              <SelectValue placeholder="Filtrează status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Toate statusurile</SelectItem>
+              <SelectItem value="all">Toate Statusurile</SelectItem>
               {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
-                <SelectItem key={s} value={s}>
-                  {statusConfig[s].label}
-                </SelectItem>
+                <SelectItem key={s} value={s}>{statusConfig[s].label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-
-        {/* Bara de Căutare lipită în dreapta selectorului */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Caută IMEI, ID, email, telefon, produs..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 bg-card border-border/60 text-sm h-10 focus-visible:ring-primary"
-          />
-        </div>
       </div>
 
-      {/* List */}
+      {/* Listă sub formă de tabel curat */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
-        <div className="px-6 py-4 border-b border-border/50">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
-            <RotateCcw className="w-5 h-5" /> Cereri de retur ({filtered.length})
-          </h2>
-        </div>
-        {isLoading ? (
-          <div className="p-12 text-center"><Loader2 className="w-6 h-6 animate-spin mx-auto" /></div>
-        ) : filtered.length === 0 ? (
-          <div className="p-12 text-center text-muted-foreground">
-            <RotateCcw className="w-10 h-10 mx-auto mb-3 opacity-40" />
-            Nicio cerere de retur găsită
+        {filtered.length === 0 ? (
+          <div className="p-12 text-center">
+            <RotateCcw className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-40" />
+            <p className="text-muted-foreground">Nu s-au găsit cereri de retur</p>
           </div>
         ) : (
-          <div className="divide-y divide-border/50">
-            {filtered.map((r, i) => {
-              const cfg = statusConfig[r.status];
-              const Icon = cfg.icon;
-              return (
-                <motion.div
-                  key={r.id}
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: i * 0.03 }}
-                  onClick={() => handleOpenModal(r)}
-                  className="w-full p-4 hover:bg-muted/30 transition-colors text-left flex items-center gap-4 cursor-pointer group"
-                >
-                  <div className={`w-10 h-10 rounded-full ${cfg.bg} flex items-center justify-center flex-shrink-0`}>
-                    <Icon className={`w-5 h-5 ${cfg.color}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-foreground group-hover:text-primary group-hover:underline transition-colors">
-                        {r.product_name || 'Produs'}
-                      </span>
-                      {r.imei && (
-                        <span className="text-xs font-mono text-muted-foreground hidden sm:inline">
-                          IMEI: {r.imei}
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-muted/50">
+                <tr>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">ID Retur / Comandă</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Produs</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Motiv</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Status</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Data</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Acțiuni</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {filtered.map((r) => {
+                  const cfg = statusConfig[r.status] || statusConfig.new;
+                  const StatusIcon = cfg.icon;
+                  return (
+                    <tr key={r.id} className="hover:bg-muted/30 transition-colors">
+                      <td className="px-6 py-4">
+                        <p className="font-mono text-sm text-foreground">
+                          #{r.id.slice(0, 8).toUpperCase()}
+                        </p>
+                        <p className="text-xs text-muted-foreground font-mono">
+                          Cmd: #{r.order_id.slice(0, 8).toUpperCase()}
+                        </p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div>
+                          <p className="font-medium text-foreground">{r.product_name || 'Produs'}</p>
+                          {r.imei && <p className="text-xs font-mono text-muted-foreground">IMEI: {r.imei}</p>}
+                        </div>
+                      </td>
+                      <td className="px-6 py-4">
+                        <p className="text-sm text-foreground max-w-[200px] truncate">{r.reason}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${cfg.bg} ${cfg.color}`}>
+                          <StatusIcon className="w-4 h-4" />
+                          {cfg.label}
                         </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {r.reason} • Comanda #{r.order_id.slice(0, 8).toUpperCase()} • {new Date(r.created_at).toLocaleDateString('ro-RO')}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap ${cfg.bg} ${cfg.color}`}>
-                      {cfg.label}
-                    </span>
-                    <Button variant="ghost" size="icon" className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Eye className="w-4 h-4 text-muted-foreground" />
-                    </Button>
-                  </div>
-                </motion.div>
-              );
-            })}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-muted-foreground">
+                        {new Date(r.created_at).toLocaleDateString('ro-RO')}
+                      </td>
+                      <td className="px-6 py-4">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenModal(r)}
+                        >
+                          <Eye className="w-4 h-4 mr-1" />
+                          Gestionează
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
