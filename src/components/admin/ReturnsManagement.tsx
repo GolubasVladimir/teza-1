@@ -26,19 +26,21 @@ import { useAdminReturns, useUpdateReturn, type ReturnRow, type ReturnStatus } f
 import { formatPrice } from '@/lib/currency';
 
 const statusConfig: Record<ReturnStatus, { icon: typeof Clock; color: string; bg: string; label: string }> = {
-  new: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', label: 'În așteptare' },
-  in_review: { icon: Package, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'În analiză' },
-  awaiting_pickup: { icon: Truck, color: 'text-purple-600', bg: 'bg-purple-100 dark:bg-purple-900/30', label: 'Așteptare ridicare' },
-  received: { icon: CheckCircle, color: 'text-cyan-600', bg: 'bg-cyan-100 dark:bg-cyan-900/30', label: 'Recepționat' },
-  refunded: { icon: Wallet, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-900/30', label: 'Rambursat' },
+  new: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100', label: 'În așteptare' },
+  in_review: { icon: Package, color: 'text-blue-600', bg: 'bg-blue-100', label: 'În analiză' },
+  awaiting_pickup: { icon: Truck, color: 'text-purple-600', bg: 'bg-purple-100', label: 'Așteptare ridicare' },
+  received: { icon: CheckCircle, color: 'text-cyan-600', bg: 'bg-cyan-100', label: 'Recepționat' },
+  refunded: { icon: Wallet, color: 'text-emerald-600', bg: 'bg-emerald-100', label: 'Rambursat' },
   rejected: { icon: XCircle, color: 'text-destructive', bg: 'bg-destructive/10', label: 'Respins' },
 };
+
+// Ordinea în care vrei să apară cardurile de statistici de sus
+const statusOrder: ReturnStatus[] = ['new', 'in_review', 'awaiting_pickup', 'received', 'refunded', 'rejected'];
 
 const ReturnsManagement = () => {
   const { data: returns, isLoading } = useAdminReturns();
   const updateReturn = useUpdateReturn();
   
-  // Implicit pe statusul 'new' ("În așteptare") la intrarea în pagină
   const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
   const [selected, setSelected] = useState<ReturnRow | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -148,6 +150,16 @@ const ReturnsManagement = () => {
     );
   }) ?? [];
 
+  // Calculare statistici exact ca în PurchaseOrderManagement
+  const stats = returns?.reduce(
+    (acc, r) => {
+      acc.total++;
+      acc[r.status]++;
+      return acc;
+    },
+    { total: 0, new: 0, in_review: 0, awaiting_pickup: 0, received: 0, refunded: 0, rejected: 0 } as Record<string, number>
+  );
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -159,12 +171,44 @@ const ReturnsManagement = () => {
   return (
     <div className="space-y-6">
       
-      {/* Aliniere și design exact ca în Comenzi Cumpărare (Filtre, Căutare, Aliniere text) */}
+      {/* Chestia de deasupra (Stats Card) - Structură identică cu PurchaseOrderManagement */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+          >
+            <p className="text-sm text-muted-foreground">Total Retururi</p>
+            <p className="text-2xl font-bold text-foreground">{stats.total}</p>
+          </motion.div>
+          
+          {statusOrder.map((status, index) => {
+            const config = statusConfig[status];
+            return (
+              <motion.div
+                key={status}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: (index + 1) * 0.05 }}
+                className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+              >
+                <p className="text-sm text-muted-foreground">{config.label}</p>
+                <p className={`text-2xl font-bold ${config.color}`}>
+                  {stats[status]}
+                </p>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Filter & Search Bar - Aliniate fix ca în Comenzi */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <h2 className="text-lg font-semibold text-foreground">Cereri de Retur</h2>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto">
           
-          {/* Bara de căutare cu buton de ștergere instant (X) */}
+          {/* Bara de căutare cu X */}
           <div className="relative flex-1 sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -185,22 +229,22 @@ const ReturnsManagement = () => {
             )}
           </div>
 
-          {/* Selectorul de Status tip Chenar Dropdown din colț */}
-          <Select value={filter} onValueChange={(v) => setFilter(v as ReturnStatus | 'all')}>
+          {/* Dropdown status în colț */}
+          <Select value={filter} onValueChange={setFilter}>
             <SelectTrigger className="w-full sm:w-40">
               <SelectValue placeholder="Filtrează status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Toate Statusurile</SelectItem>
-              {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
-                <SelectItem key={s} value={s}>{statusConfig[s].label}</SelectItem>
+              {Object.entries(statusConfig).map(([status, config]) => (
+                <SelectItem key={status} value={status}>{config.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       </div>
 
-      {/* Listă sub formă de tabel curat */}
+      {/* Tabel cu Cererile de Retur */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-12 text-center">
