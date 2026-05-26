@@ -175,7 +175,7 @@ const PurchaseOrderManagement = () => {
         <h2 className="text-lg font-semibold text-foreground">Comenzi Cumpărare</h2>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto">
           <div className="relative flex-1 sm:w-80">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
             <Input
               placeholder="Caută IMEI, ID, email, telefon, produs..."
               value={searchQuery}
