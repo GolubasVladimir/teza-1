@@ -1,10 +1,14 @@
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, Search, Eye, X } from 'lucide-react';
+import {
+  Package, Clock, Truck, CheckCircle, XCircle, Eye,
+  Mail, MapPin, Send, Loader2, ShoppingCart, DollarSign, Phone, Search, X
+} from 'lucide-react';
+import { formatPrice } from '@/lib/currency';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
+import { supabase } from '@/integrations/supabase/client';
 import {
   Select,
   SelectContent,
@@ -18,135 +22,112 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useAdminPurchaseOrders, PurchaseOrderWithParsed } from '@/hooks/useAdminPurchaseOrders';
+import { useOrderUnits, useSetOrderImei } from '@/hooks/useOrderUnits';
 import { toast } from 'sonner';
-import ReturnPhotos from '@/components/ReturnPhotos';
-import { useQuery } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
-import { useAdminReturns, useUpdateReturn, type ReturnRow, type ReturnStatus } from '@/hooks/useReturns';
-import { formatPrice } from '@/lib/currency';
 
-const statusConfig: Record<ReturnStatus, { icon: typeof Clock; color: string; bg: string; label: string }> = {
-  new: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-900/30', label: 'În așteptare' },
-  in_review: { icon: Package, color: 'text-blue-600', bg: 'bg-blue-100 dark:bg-blue-900/30', label: 'În analiză' },
-  awaiting_pickup: { icon: Truck, color: 'text-purple-600', bg: 'bg-purple-100 dark:bg-purple-900/30', label: 'Așteptare ridicare' },
-  received: { icon: CheckCircle, color: 'text-cyan-600', bg: 'bg-cyan-100 dark:bg-cyan-900/30', label: 'Recepționat' },
-  refunded: { icon: Wallet, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-900/30', label: 'Rambursat' },
-  rejected: { icon: XCircle, color: 'text-destructive', bg: 'bg-destructive/10', label: 'Respins' },
+const statusConfig: Record<string, { icon: typeof Clock; color: string; bg: string; label: string }> = {
+  pending: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100', label: 'În așteptare' },
+  paid: { icon: DollarSign, color: 'text-emerald-600', bg: 'bg-emerald-100', label: 'Plătit' },
+  processing: { icon: Package, color: 'text-blue-600', bg: 'bg-blue-100', label: 'În procesare' },
+  shipped: { icon: Truck, color: 'text-purple-600', bg: 'bg-purple-100', label: 'Expediat' },
+  delivered: { icon: CheckCircle, color: 'text-primary', bg: 'bg-primary/10', label: 'Livrat' },
+  cancelled: { icon: XCircle, color: 'text-destructive', bg: 'bg-destructive/10', label: 'Anulat' },
+  return_pending: { icon: Clock, color: 'text-amber-600', bg: 'bg-amber-100', label: 'Retur în așteptare' },
+  returned: { icon: XCircle, color: 'text-emerald-600', bg: 'bg-emerald-100', label: 'Returnat' },
 };
 
-const ReturnsManagement = () => {
-  const { data: returns, isLoading } = useAdminReturns();
-  const updateReturn = useUpdateReturn();
-  
-  // Implicit pe statusul 'new' ("În așteptare") la intrarea în pagină
-  const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
-  const [selected, setSelected] = useState<ReturnRow | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [adminNotes, setAdminNotes] = useState('');
-  const [refundAmount, setRefundAmount] = useState('');
-  const [newStatus, setNewStatus] = useState<ReturnStatus>('new');
-  const [searchQuery, setSearchQuery] = useState('');
+const statusOrder = ['pending', 'paid', 'processing', 'shipped', 'delivered'];
 
-  const handleOpenModal = (r: ReturnRow) => {
-    setSelected(r);
-    setAdminNotes(r.admin_notes || '');
-    setRefundAmount(r.refund_amount?.toString() || '');
-    setNewStatus(r.status);
-    setIsModalOpen(true);
+const PurchaseOrderManagement = () => {
+  const { orders, stats, isLoading, updateOrder, isUpdating } = useAdminPurchaseOrders();
+  const [selectedOrder, setSelectedOrder] = useState<PurchaseOrderWithParsed | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('pending');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [imeiMatchedOrderIds, setImeiMatchedOrderIds] = useState<Set<string> | null>(null);
+  const [trackingNumber, setTrackingNumber] = useState('');
+  const [notes, setNotes] = useState('');
+  const [sendNotification, setSendNotification] = useState(true);
+  const [imeiInputs, setImeiInputs] = useState<string[]>([]);
+  const { data: orderUnits = [] } = useOrderUnits(selectedOrder?.id);
+  const setOrderImei = useSetOrderImei();
+
+  // Cauta IMEI in order_units cand termenul are >=4 cifre
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q || !/^\d{4,}$/.test(q)) {
+      setImeiMatchedOrderIds(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from('order_units')
+        .select('order_id, imei')
+        .ilike('imei', `%${q}%`);
+      if (cancelled) return;
+      setImeiMatchedOrderIds(new Set((data || []).map((u) => u.order_id)));
+    })();
+    return () => { cancelled = true; };
+  }, [searchQuery]);
+
+  // Sync IMEI inputs when order opens / units load
+  const refreshImeiInputs = () => {
+    if (!selectedOrder) return;
+    const totalQty = selectedOrder.items.reduce((s, it) => s + (it.quantity || 1), 0);
+    const existing = orderUnits.map((u) => u.imei || '').filter(Boolean);
+    const arr = [...existing];
+    while (arr.length < totalQty) arr.push('');
+    setImeiInputs(arr);
   };
 
-  const handleSave = async () => {
-    if (!selected) return;
+  const handleUpdateOrder = async (orderId: string, updates: {
+    status?: string;
+    tracking_number?: string;
+    notes?: string;
+  }) => {
     try {
-      const updates: Parameters<typeof updateReturn.mutateAsync>[0] = {
-        id: selected.id,
-        status: newStatus,
-        admin_notes: adminNotes || undefined,
-      };
-      if (refundAmount) updates.refund_amount = parseFloat(refundAmount);
-      if (newStatus === 'received' && !selected.received_at) {
-        updates.received_at = new Date().toISOString();
+      await updateOrder({
+        id: orderId,
+        ...updates,
+        sendNotification,
+      });
+      toast.success('Comandă actualizată cu succes');
+      if (updates.status) {
+        setSelectedOrder(null);
       }
-      if (newStatus === 'refunded' && !selected.refunded_at) {
-        updates.refunded_at = new Date().toISOString();
-      }
-      await updateReturn.mutateAsync(updates);
-      toast.success('Retur actualizat');
-      setIsModalOpen(false);
-      setSelected(null);
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : 'Eroare');
+    } catch (error: any) {
+      toast.error(error.message || 'Eroare la actualizarea comenzii');
     }
   };
 
-  // Detalii comandă + statistici client
-  const { data: orderDetails } = useQuery({
-    queryKey: ['return-order-details', selected?.order_id],
-    queryFn: async () => {
-      if (!selected) return null;
-      const { data, error } = await supabase
-        .from('purchase_orders')
-        .select('id, customer_email, customer_name, shipping_address, items, total_amount, status, tracking_number, created_at, user_id')
-        .eq('id', selected.order_id)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!selected && isModalOpen,
-  });
-
-  const { data: customerStats } = useQuery({
-    queryKey: ['return-customer-stats', selected?.user_id, orderDetails?.user_id],
-    queryFn: async () => {
-      const userId = orderDetails?.user_id ?? selected?.user_id;
-      const email = orderDetails?.customer_email;
-      if (!userId && !email) return { totalOrders: 0, totalReturns: 0 };
-
-      let totalOrders = 0;
-      if (userId) {
-        const { count } = await supabase
-          .from('purchase_orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId)
-          .neq('status', 'pending');
-        totalOrders = count ?? 0;
-      } else if (email) {
-        const { count } = await supabase
-          .from('purchase_orders')
-          .select('id', { count: 'exact', head: true })
-          .eq('customer_email', email)
-          .neq('status', 'pending');
-        totalOrders = count ?? 0;
-      }
-
-      let totalReturns = 0;
-      if (userId) {
-        const { count } = await supabase
-          .from('returns')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', userId);
-        totalReturns = count ?? 0;
-      }
-
-      return { totalOrders, totalReturns };
-    },
-    enabled: !!selected && isModalOpen && !!orderDetails,
-  });
-
-  const filtered = returns?.filter((r) => {
-    const matchesStatus = filter === 'all' || r.status === filter;
-    if (!matchesStatus) return false;
-    
+  const filteredOrders = useMemo(() => {
+    const baseList = statusFilter === 'all' ? orders : orders.filter((o) => o.status === statusFilter);
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return true;
+    if (!q) return baseList;
 
-    return (
-      r.imei?.toLowerCase().includes(q) ||
-      r.id.toLowerCase().includes(q) ||
-      r.order_id.toLowerCase().includes(q) ||
-      r.product_name?.toLowerCase().includes(q)
-    );
-  }) ?? [];
+    return baseList.filter((o) => {
+      if (imeiMatchedOrderIds && imeiMatchedOrderIds.has(o.id)) return true;
+      const addr = (o.shipping_address as any) || {};
+      const haystack = [
+        o.id,
+        o.id.slice(0, 8),
+        o.customer_email,
+        o.customer_name,
+        o.tracking_number,
+        addr.phone,
+        addr.name,
+        addr.address,
+        addr.city,
+        ...o.items.map((it) => it.name),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [orders, statusFilter, searchQuery, imeiMatchedOrderIds]);
 
   if (isLoading) {
     return (
@@ -158,13 +139,47 @@ const ReturnsManagement = () => {
 
   return (
     <div className="space-y-6">
-      
-      {/* Aliniere și design exact ca în Comenzi Cumpărare (Filtre, Căutare, Aliniere text) */}
+      {/* Stats */}
+      {stats && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+          >
+            <p className="text-sm text-muted-foreground">Total Comenzi</p>
+            <p className="text-2xl font-bold text-foreground">{stats.total}</p>
+          </motion.div>
+          {Object.entries(statusConfig).slice(0, 4).map(([status, config], index) => (
+            <motion.div
+              key={status}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: (index + 1) * 0.05 }}
+              className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+            >
+              <p className="text-sm text-muted-foreground">{config.label}</p>
+              <p className={`text-2xl font-bold ${config.color}`}>
+                {stats[status as keyof typeof stats]}
+              </p>
+            </motion.div>
+          ))}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.3 }}
+            className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+          >
+            <p className="text-sm text-muted-foreground">Venituri</p>
+            <p className="text-2xl font-bold text-primary">{formatPrice(stats.totalRevenue)}</p>
+          </motion.div>
+        </div>
+      )}
+
+      {/* Filter & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <h2 className="text-lg font-semibold text-foreground">Cereri de Retur</h2>
+        <h2 className="text-lg font-semibold text-foreground">Comenzi Cumpărare</h2>
         <div className="flex flex-col sm:flex-row gap-2 sm:items-center w-full sm:w-auto">
-          
-          {/* Bara de căutare cu buton de ștergere instant (X) */}
           <div className="relative flex-1 sm:w-80">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
@@ -184,79 +199,86 @@ const ReturnsManagement = () => {
               </button>
             )}
           </div>
-
-          {/* Selectorul de Status tip Chenar Dropdown din colț */}
-          <Select value={filter} onValueChange={(v) => setFilter(v as ReturnStatus | 'all')}>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-full sm:w-40">
               <SelectValue placeholder="Filtrează status" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Toate Statusurile</SelectItem>
-              {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
-                <SelectItem key={s} value={s}>{statusConfig[s].label}</SelectItem>
+              {Object.entries(statusConfig).map(([status, config]) => (
+                <SelectItem key={status} value={status}>{config.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
       </div>
 
-      {/* Listă sub formă de tabel curat */}
+      {/* Orders Table */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
-        {filtered.length === 0 ? (
+        {filteredOrders.length === 0 ? (
           <div className="p-12 text-center">
-            <RotateCcw className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-40" />
-            <p className="text-muted-foreground">Nu s-au găsit cereri de retur</p>
+            <ShoppingCart className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+            <p className="text-muted-foreground">Nu s-au găsit comenzi</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">ID Retur / Comandă</th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Produs</th>
-                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Motiv</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">ID Comandă</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Client</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Articole</th>
+                  <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Total</th>
                   <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Status</th>
                   <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Data</th>
                   <th className="text-left px-6 py-4 text-sm font-medium text-muted-foreground">Acțiuni</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filtered.map((r) => {
-                  const cfg = statusConfig[r.status] || statusConfig.new;
-                  const StatusIcon = cfg.icon;
+                {filteredOrders.map((order) => {
+                  const status = statusConfig[order.status] || statusConfig.pending;
+                  const StatusIcon = status.icon;
                   return (
-                    <tr key={r.id} className="hover:bg-muted/30 transition-colors">
+                    <tr key={order.id} className="hover:bg-muted/30 transition-colors">
                       <td className="px-6 py-4">
                         <p className="font-mono text-sm text-foreground">
-                          #{r.id.slice(0, 8).toUpperCase()}
-                        </p>
-                        <p className="text-xs text-muted-foreground font-mono">
-                          Cmd: #{r.order_id.slice(0, 8).toUpperCase()}
+                          #{order.id.slice(0, 8).toUpperCase()}
                         </p>
                       </td>
                       <td className="px-6 py-4">
                         <div>
-                          <p className="font-medium text-foreground">{r.product_name || 'Produs'}</p>
-                          {r.imei && <p className="text-xs font-mono text-muted-foreground">IMEI: {r.imei}</p>}
+                          <p className="font-medium text-foreground">{order.customer_name || 'Vizitator'}</p>
+                          <p className="text-sm text-muted-foreground">{order.customer_email}</p>
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        <p className="text-sm text-foreground max-w-[200px] truncate">{r.reason}</p>
+                        <p className="text-sm text-foreground">
+                          {order.items.length} {order.items.length === 1 ? 'articol' : 'articole'}
+                        </p>
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${cfg.bg} ${cfg.color}`}>
+                        <p className="font-bold text-foreground">{formatPrice(Number(order.total_amount))}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${status.bg} ${status.color}`}>
                           <StatusIcon className="w-4 h-4" />
-                          {cfg.label}
+                          {status.label}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-sm text-muted-foreground">
-                        {new Date(r.created_at).toLocaleDateString('ro-RO')}
+                        {new Date(order.created_at).toLocaleDateString('ro-RO')}
                       </td>
                       <td className="px-6 py-4">
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleOpenModal(r)}
+                          onClick={() => {
+                            setSelectedOrder(order);
+                            setTrackingNumber(order.tracking_number || '');
+                            setNotes(order.notes || '');
+                            const totalQty = order.items.reduce((s, it) => s + (it.quantity || 1), 0);
+                            setImeiInputs(Array(totalQty).fill(''));
+                          }}
                         >
                           <Eye className="w-4 h-4 mr-1" />
                           Gestionează
@@ -271,182 +293,234 @@ const ReturnsManagement = () => {
         )}
       </div>
 
-      {/* POPUP MODAL DETALIAT */}
-      <Dialog open={isModalOpen} onOpenChange={(open) => { if (!open) { setIsModalOpen(false); setSelected(null); } }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* Order Detail Dialog */}
+      <Dialog open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrder(null)}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-xl font-bold">
-              <RotateCcw className="w-5 h-5 text-primary" /> Detalii Cerere Retur
+            <DialogTitle>
+              Comandă #{selectedOrder?.id.slice(0, 8).toUpperCase()}
             </DialogTitle>
           </DialogHeader>
-
-          {selected && (
-            <div className="space-y-5 pt-2">
-              <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-muted/40 border border-border/40 text-sm">
-                <div>
-                  <div className="text-xs text-muted-foreground">Produs</div>
-                  <div className="font-semibold text-foreground">{selected.product_name || '-'}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">IMEI</div>
-                  <div className="font-mono text-xs font-medium">{selected.imei || 'Neasociat'}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">Culoare</div>
-                  <div className="font-medium">{selected.product_color || '-'}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-muted-foreground">Memorie</div>
-                  <div className="font-medium">{selected.product_storage || '-'}</div>
-                </div>
-                <div className="col-span-2 pt-2 border-t border-border/40">
-                  <div className="text-xs text-muted-foreground">Motiv Retur</div>
-                  <div className="font-medium text-foreground">{selected.reason}</div>
-                </div>
-                {selected.description && (
-                  <div className="col-span-2">
-                    <div className="text-xs text-muted-foreground">Descriere suplimentară</div>
-                    <div className="italic text-muted-foreground bg-background p-2 rounded border border-border/30 mt-1">
-                      "{selected.description}"
-                    </div>
-                  </div>
-                )}
-                {Array.isArray((selected as any).images) && (selected as any).images.length > 0 && (
-                  <div className="col-span-2 pt-2">
-                    <div className="text-xs text-muted-foreground mb-1 font-medium">Poze atașate ({(selected as any).images.length})</div>
-                    <ReturnPhotos images={(selected as any).images as string[]} size="md" />
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="p-3 rounded-xl border border-border/50 bg-card flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <ShoppingBag className="w-5 h-5 text-primary" />
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Comenzi totale</div>
-                    <div className="text-lg font-bold text-foreground">{customerStats?.totalOrders ?? '-'}</div>
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl border border-border/50 bg-card flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-                    <RotateCcw className="w-5 h-5 text-amber-600" />
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">Retururi totale</div>
-                    <div className="text-lg font-bold text-foreground">{customerStats?.totalReturns ?? '-'}</div>
-                  </div>
-                </div>
-              </div>
-
-              {orderDetails && (
-                <div className="rounded-xl border border-border/50 bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-semibold text-foreground flex items-center gap-2 text-sm">
-                      <Hash className="w-4 h-4 text-muted-foreground" />
-                      Comandă #{orderDetails.id.slice(0, 8).toUpperCase()}
-                    </h4>
-                    <span className="text-sm font-bold text-primary">
-                      {formatPrice(Number(orderDetails.total_amount))}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                      <Calendar className="w-4 h-4" />
-                      <span>{new Date(orderDetails.created_at).toLocaleString('ro-RO')}</span>
-                    </div>
-                    {orderDetails.customer_name && (
-                      <div className="flex items-center gap-2 text-muted-foreground">
-                        <User className="w-4 h-4" />
-                        <span className="text-foreground font-medium">{orderDetails.customer_name}</span>
-                      </div>
-                    )}
-                    {orderDetails.customer_email && (
-                      <div className="flex items-center gap-2 text-muted-foreground">
-                        <Mail className="w-4 h-4" />
-                        <span className="truncate">{orderDetails.customer_email}</span>
-                      </div>
-                    )}
-                    {orderDetails.tracking_number && (
-                      <div className="flex items-center gap-2 text-muted-foreground">
-                        <Truck className="w-4 h-4" />
-                        <span>AWB: <span className="text-foreground font-medium">{orderDetails.tracking_number}</span></span>
-                      </div>
-                    )}
-                  </div>
-
-                  {orderDetails.shipping_address && (
-                    <div className="pt-3 border-t border-border/50 text-xs">
-                      <h5 className="font-semibold text-foreground mb-1 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
-                        Adresă de ridicare/livrare
-                      </h5>
-                      <div className="space-y-0.5 text-muted-foreground pl-5">
-                        <p className="font-medium text-foreground">{(orderDetails.shipping_address as any).name}</p>
-                        <p>{(orderDetails.shipping_address as any).address}</p>
-                        <p>
-                          {(orderDetails.shipping_address as any).city}
-                          {(orderDetails.shipping_address as any).state && `, ${(orderDetails.shipping_address as any).state}`}
-                        </p>
-                        {(orderDetails.shipping_address as any).phone && (
-                          <p className="flex items-center gap-1.5 mt-1 text-foreground font-medium">
-                            <Phone className="w-3 h-3 text-muted-foreground" />
-                            {(orderDetails.shipping_address as any).phone}
+          {selectedOrder && (
+            <div className="space-y-6">
+              {/* Order Items */}
+              <div className="bg-muted/50 rounded-xl p-4">
+                <h3 className="font-semibold text-foreground mb-3">Articole Comandă</h3>
+                <div className="space-y-3">
+                  {selectedOrder.items.map((item, idx) => {
+                    const batteryFee = Number((item as any).battery_fee || 0);
+                    const hasNewBattery = (item as any).battery_option === 'new' && batteryFee > 0;
+                    const lineTotal = (item.price + (hasNewBattery ? batteryFee : 0)) * item.quantity;
+                    return (
+                      <div key={idx} className="flex items-center gap-4">
+                        {item.image_url && (
+                          <img 
+                            src={item.image_url} 
+                            alt={item.name}
+                            className="w-12 h-12 object-cover rounded-lg"
+                          />
+                        )}
+                        <div className="flex-1">
+                          <p className="font-medium text-foreground">{item.name}</p>
+                          <p className="text-sm text-muted-foreground">
+                            Cant.: {item.quantity}
+                            {(item as any).condition && ` • ${(item as any).condition}`}
+                            {(item as any).storage && ` • ${(item as any).storage}`}
+                            {(item as any).color && ` • ${(item as any).color}`}
                           </p>
+                          {hasNewBattery && (
+                            <p className="text-sm text-primary font-medium mt-1">
+                              🔋 Baterie nouă: +{formatPrice(batteryFee)} / buc
+                            </p>
+                          )}
+                        </div>
+                        <p className="font-bold text-foreground">{formatPrice(lineTotal)}</p>
+                      </div>
+                    );
+                  })}
+                  <div className="border-t border-border pt-3 flex justify-between">
+                    <span className="font-semibold">Total</span>
+                    <span className="font-bold text-primary">{formatPrice(Number(selectedOrder.total_amount))}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer & Shipping Info */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-muted/50 rounded-xl p-4">
+                  <h3 className="font-semibold text-foreground mb-3">Client</h3>
+                  <div className="space-y-2 text-sm">
+                    {selectedOrder.customer_name && (
+                      <p className="font-medium">{selectedOrder.customer_name}</p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-muted-foreground" />
+                      <span>{selectedOrder.customer_email}</span>
+                    </div>
+                    {(selectedOrder.shipping_address as any)?.phone && (
+                      <div className="flex items-center gap-2">
+                        <Phone className="w-4 h-4 text-muted-foreground" />
+                        <a
+                          href={`tel:${(selectedOrder.shipping_address as any).phone}`}
+                          className="text-primary hover:underline font-medium"
+                        >
+                          {(selectedOrder.shipping_address as any).phone}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {selectedOrder.shipping_address && (
+                  <div className="bg-muted/50 rounded-xl p-4">
+                    <h3 className="font-semibold text-foreground mb-3">Adresă livrare</h3>
+                    <div className="flex items-start gap-2 text-sm">
+                      <MapPin className="w-4 h-4 text-muted-foreground mt-0.5" />
+                      <div>
+                        <p className="font-medium">{selectedOrder.shipping_address.name}</p>
+                        <p>{selectedOrder.shipping_address.address}</p>
+                        <p>
+                          {selectedOrder.shipping_address.city}
+                          {selectedOrder.shipping_address.state && `, ${selectedOrder.shipping_address.state}`}
+                          {selectedOrder.shipping_address.zip && ` ${selectedOrder.shipping_address.zip}`}
+                        </p>
+                        {selectedOrder.shipping_address.country && (
+                          <p className="text-muted-foreground">{selectedOrder.shipping_address.country}</p>
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
 
-              <div className="space-y-3 p-4 rounded-xl border border-border/60 bg-muted/30">
-                <h4 className="text-sm font-semibold text-foreground">Gestionare Cerere</h4>
-                
-                <div className="space-y-1">
-                  <Label className="text-xs">Schimbă Status Retur</Label>
-                  <Select value={newStatus} onValueChange={(v) => setNewStatus(v as ReturnStatus)}>
-                    <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
-                        <SelectItem key={s} value={s}>{statusConfig[s].label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-xs">Notițe administrative (trimise prin log/mail către client)</Label>
-                  <Textarea
-                    value={adminNotes}
-                    onChange={(e) => setAdminNotes(e.target.value)}
-                    rows={3}
-                    placeholder="Adaugă detalii despre verificare sau aprobare..."
-                    className="bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-xs">Sumă de rambursat (MDL)</Label>
+              {/* Tracking Number */}
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">Număr de Tracking</label>
+                <div className="flex gap-2">
                   <Input
-                    type="number"
-                    step="0.01"
-                    value={refundAmount}
-                    onChange={(e) => setRefundAmount(e.target.value)}
-                    placeholder="0.00"
-                    className="bg-background"
+                    placeholder="Introdu numărul de tracking..."
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
                   />
+                  <Button
+                    variant="outline"
+                    onClick={() => handleUpdateOrder(selectedOrder.id, { tracking_number: trackingNumber })}
+                    disabled={isUpdating || !trackingNumber}
+                  >
+                    {isUpdating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
                 </div>
+                {selectedOrder.tracking_number && (
+                  <p className="text-sm text-muted-foreground">
+                    Curent: {selectedOrder.tracking_number}
+                  </p>
+                )}
+              </div>
 
-                <Button onClick={handleSave} disabled={updateReturn.isPending} className="w-full mt-2">
-                  {updateReturn.isPending ? (
-                    <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Se salvează...</>
-                  ) : (
-                    'Salvează și Actualizează Status'
-                  )}
+              {/* IMEI Inputs (admin-only, visible to user read-only after save) */}
+              <div className="space-y-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-xl p-4">
+                <label className="text-sm font-medium text-foreground">
+                  IMEI dispozitive ({imeiInputs.length})
+                </label>
+                <p className="text-xs text-muted-foreground mb-2">
+                  Vizibil utilizatorului doar după salvare. Userul nu poate modifica.
+                </p>
+                <div className="space-y-2">
+                  {imeiInputs.map((val, i) => (
+                    <Input
+                      key={i}
+                      placeholder={`IMEI #${i + 1}`}
+                      value={val}
+                      onChange={(e) => {
+                        const next = [...imeiInputs];
+                        next[i] = e.target.value;
+                        setImeiInputs(next);
+                      }}
+                    />
+                  ))}
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => setOrderImei.mutate({ orderId: selectedOrder.id, imeis: imeiInputs })}
+                  disabled={setOrderImei.isPending}
+                >
+                  {setOrderImei.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                  Salvează IMEI
                 </Button>
+                {orderUnits.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-amber-200 dark:border-amber-900 text-xs">
+                    <p className="font-medium mb-1">IMEI înregistrate:</p>
+                    {orderUnits.filter((u) => u.imei).map((u) => (
+                      <p key={u.id} className="font-mono">{u.imei}</p>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Notes */}
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-foreground">Note Interne</label>
+                <Textarea
+                  placeholder="Adaugă note interne..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={2}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleUpdateOrder(selectedOrder.id, { notes })}
+                  disabled={isUpdating}
+                >
+                  Salvează Note
+                </Button>
+              </div>
+
+              {/* Send Notification Toggle */}
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="sendNotification"
+                  checked={sendNotification}
+                  onCheckedChange={(checked) => setSendNotification(checked as boolean)}
+                />
+                <label htmlFor="sendNotification" className="text-sm text-foreground">
+                  Trimite notificare email clientului la schimbarea statusului
+                </label>
+              </div>
+
+              {/* Status Update */}
+              <div className="space-y-3">
+                <h3 className="font-semibold text-foreground">Actualizare Status</h3>
+                <div className="flex flex-wrap gap-2">
+                  {statusOrder.map((status) => {
+                    const config = statusConfig[status];
+                    const StatusIcon = config.icon;
+                    const isActive = selectedOrder.status === status;
+                    return (
+                      <Button
+                        key={status}
+                        variant={isActive ? 'default' : 'outline'}
+                        size="sm"
+                        onClick={() => handleUpdateOrder(selectedOrder.id, { status })}
+                        disabled={isUpdating || isActive}
+                        className={isActive ? 'bg-primary' : ''}
+                      >
+                        <StatusIcon className="w-4 h-4 mr-1" />
+                        {config.label}
+                      </Button>
+                    );
+                  })}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleUpdateOrder(selectedOrder.id, { status: 'cancelled' })}
+                    disabled={isUpdating || selectedOrder.status === 'cancelled'}
+                    className="text-destructive border-destructive hover:bg-destructive hover:text-destructive-foreground"
+                  >
+                    <XCircle className="w-4 h-4 mr-1" />
+                    Anulează
+                  </Button>
+                </div>
               </div>
             </div>
           )}
@@ -456,4 +530,4 @@ const ReturnsManagement = () => {
   );
 };
 
-export default ReturnsManagement;
+export default PurchaseOrderManagement;
