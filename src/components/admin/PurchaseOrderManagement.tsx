@@ -43,7 +43,7 @@ const statusOrder = ['pending', 'paid', 'processing', 'shipped', 'delivered'];
 const PurchaseOrderManagement = () => {
   const { orders, stats, isLoading, updateOrder, isUpdating } = useAdminPurchaseOrders();
   const [selectedOrder, setSelectedOrder] = useState<PurchaseOrderWithParsed | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<string>('pending');
   const [searchQuery, setSearchQuery] = useState('');
   const [imeiMatchedOrderIds, setImeiMatchedOrderIds] = useState<Set<string> | null>(null);
   const [trackingNumber, setTrackingNumber] = useState('');
