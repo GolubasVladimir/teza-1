@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, Search, Eye } from 'lucide-react';
+import { RotateCcw, Loader2, Clock, CheckCircle, XCircle, Truck, Package, Wallet, User, Mail, Phone, MapPin, Hash, ShoppingBag, Calendar, Search, Eye, Filter } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,6 +38,7 @@ const ReturnsManagement = () => {
   const { data: returns, isLoading } = useAdminReturns();
   const updateReturn = useUpdateReturn();
   
+  // Implicit setat pe 'new' (În așteptare) la intrarea pe pagină
   const [filter, setFilter] = useState<ReturnStatus | 'all'>('new');
   const [selected, setSelected] = useState<ReturnRow | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,7 +79,7 @@ const ReturnsManagement = () => {
     }
   };
 
-  // Detalii comandă + statistici client pentru returul selectat (în popup)
+  // Detalii comandă + statistici client
   const { data: orderDetails } = useQuery({
     queryKey: ['return-order-details', selected?.order_id],
     queryFn: async () => {
@@ -146,51 +147,45 @@ const ReturnsManagement = () => {
     );
   }) ?? [];
 
-  const stats = returns?.reduce(
-    (acc, r) => {
-      acc.total++;
-      acc[r.status]++;
-      return acc;
-    },
-    { total: 0, new: 0, in_review: 0, awaiting_pickup: 0, received: 0, refunded: 0, rejected: 0 } as Record<string, number>
-  );
-
   return (
     <div className="space-y-6">
-      {/* Tab-uri model Comenzi */}
-      {stats && (
-        <div className="flex flex-wrap gap-2 border-b border-border/60 pb-2">
-          <button
-            onClick={() => setFilter('all')}
-            className={`px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 transition-all ${filter === 'all' ? 'border-primary text-primary bg-primary/5' : 'transparent text-muted-foreground hover:text-foreground'}`}
-          >
-            Toate ({stats.total})
-          </button>
-          {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
-            <button
-              key={s}
-              onClick={() => setFilter(s)}
-              className={`px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 transition-all ${filter === s ? 'border-primary text-primary bg-primary/5' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-            >
-              {statusConfig[s].label} ({stats[s]})
-            </button>
-          ))}
+      
+      {/* Aliniere fixă ca la Comenzi: Dropdown Status în stânga și Bară de căutare în dreapta lui */}
+      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+        {/* Selectorul de Status tip Chenar Dropdown */}
+        <div className="w-full sm:w-[220px]">
+          <Select value={filter} onValueChange={(v) => setFilter(v as ReturnStatus | 'all')}>
+            <SelectTrigger className="bg-card border-border/60 text-sm h-10">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-muted-foreground" />
+                <SelectValue placeholder="Filtrează după status" />
+              </div>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Toate statusurile</SelectItem>
+              {(Object.keys(statusConfig) as ReturnStatus[]).map((s) => (
+                <SelectItem key={s} value={s}>
+                  {statusConfig[s].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-      )}
 
-      {/* Bara Căutare */}
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-        <Input
-          type="text"
-          placeholder="Caută IMEI, ID, email, telefon, produs..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="pl-9 bg-card border-border/60 text-sm"
-        />
+        {/* Bara de Căutare lipită în dreapta selectorului */}
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <Input
+            type="text"
+            placeholder="Caută IMEI, ID, email, telefon, produs..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9 bg-card border-border/60 text-sm h-10 focus-visible:ring-primary"
+          />
+        </div>
       </div>
 
-      {/* Tabel / Listă itemi */}
+      {/* List */}
       <div className="bg-card rounded-2xl border border-border/50 shadow-card overflow-hidden">
         <div className="px-6 py-4 border-b border-border/50">
           <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -251,7 +246,7 @@ const ReturnsManagement = () => {
         )}
       </div>
 
-      {/* POPUP MODAL DETALIAT (Exact ca la Oferte Vânzători) */}
+      {/* POPUP MODAL DETALIAT */}
       <Dialog open={isModalOpen} onOpenChange={(open) => { if (!open) { setIsModalOpen(false); setSelected(null); } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
@@ -262,7 +257,6 @@ const ReturnsManagement = () => {
 
           {selected && (
             <div className="space-y-5 pt-2">
-              {/* Informații Dispozitiv */}
               <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-muted/40 border border-border/40 text-sm">
                 <div>
                   <div className="text-xs text-muted-foreground">Produs</div>
@@ -300,7 +294,6 @@ const ReturnsManagement = () => {
                 )}
               </div>
 
-              {/* Statistici Client */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="p-3 rounded-xl border border-border/50 bg-card flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
@@ -322,7 +315,6 @@ const ReturnsManagement = () => {
                 </div>
               </div>
 
-              {/* Detalii Comandă de Origine */}
               {orderDetails && (
                 <div className="rounded-xl border border-border/50 bg-card p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -385,7 +377,6 @@ const ReturnsManagement = () => {
                 </div>
               )}
 
-              {/* Panou Acțiuni Admin */}
               <div className="space-y-3 p-4 rounded-xl border border-border/60 bg-muted/30">
                 <h4 className="text-sm font-semibold text-foreground">Gestionare Cerere</h4>
                 
