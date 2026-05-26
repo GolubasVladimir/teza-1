@@ -38,7 +38,8 @@ const statusConfig: Record<string, { icon: typeof Clock; color: string; bg: stri
   returned: { icon: XCircle, color: 'text-emerald-600', bg: 'bg-emerald-100', label: 'Returnat' },
 };
 
-const statusOrder = ['pending', 'paid', 'processing', 'shipped', 'delivered'];
+// Ordinea logică de afișare a cardurilor de statistici
+const statsOrder = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
 
 const PurchaseOrderManagement = () => {
   const { orders, stats, isLoading, updateOrder, isUpdating } = useAdminPurchaseOrders();
@@ -71,16 +72,6 @@ const PurchaseOrderManagement = () => {
     })();
     return () => { cancelled = true; };
   }, [searchQuery]);
-
-  // Sync IMEI inputs when order opens / units load
-  const refreshImeiInputs = () => {
-    if (!selectedOrder) return;
-    const totalQty = selectedOrder.items.reduce((s, it) => s + (it.quantity || 1), 0);
-    const existing = orderUnits.map((u) => u.imei || '').filter(Boolean);
-    const arr = [...existing];
-    while (arr.length < totalQty) arr.push('');
-    setImeiInputs(arr);
-  };
 
   const handleUpdateOrder = async (orderId: string, updates: {
     status?: string;
@@ -139,9 +130,9 @@ const PurchaseOrderManagement = () => {
 
   return (
     <div className="space-y-6">
-      {/* Stats */}
+      {/* Stats - Corectat pentru a evita cardurile goale */}
       {stats && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -150,20 +141,23 @@ const PurchaseOrderManagement = () => {
             <p className="text-sm text-muted-foreground">Total Comenzi</p>
             <p className="text-2xl font-bold text-foreground">{stats.total}</p>
           </motion.div>
-          {Object.entries(statusConfig).slice(0, 4).map(([status, config], index) => (
-            <motion.div
-              key={status}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: (index + 1) * 0.05 }}
-              className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
-            >
-              <p className="text-sm text-muted-foreground">{config.label}</p>
-              <p className={`text-2xl font-bold ${config.color}`}>
-                {stats[status as keyof typeof stats]}
-              </p>
-            </motion.div>
-          ))}
+          {statsOrder.map((status, index) => {
+            const config = statusConfig[status];
+            if (!config) return null;
+            const value = stats[status as keyof typeof stats] ?? 0;
+            return (
+              <motion.div
+                key={status}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: (index + 1) * 0.04 }}
+                className="bg-card rounded-xl border border-border/50 p-4 shadow-card"
+              >
+                <p className="text-sm text-muted-foreground">{config.label}</p>
+                <p className={`text-2xl font-bold ${config.color}`}>{value}</p>
+              </motion.div>
+            );
+          })}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -260,8 +254,9 @@ const PurchaseOrderManagement = () => {
                         <p className="font-bold text-foreground">{formatPrice(Number(order.total_amount))}</p>
                       </td>
                       <td className="px-6 py-4">
+                        {/* Corectat dimensiunea la w-5 h-5 pentru uniformitate deplină */}
                         <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${status.bg} ${status.color}`}>
-                          <StatusIcon className="w-4 h-4" />
+                          <StatusIcon className="w-5 h-5" />
                           {status.label}
                         </span>
                       </td>
@@ -303,7 +298,6 @@ const PurchaseOrderManagement = () => {
           </DialogHeader>
           {selectedOrder && (
             <div className="space-y-6">
-              {/* Order Items */}
               <div className="bg-muted/50 rounded-xl p-4">
                 <h3 className="font-semibold text-foreground mb-3">Articole Comandă</h3>
                 <div className="space-y-3">
@@ -345,7 +339,6 @@ const PurchaseOrderManagement = () => {
                 </div>
               </div>
 
-              {/* Customer & Shipping Info */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="bg-muted/50 rounded-xl p-4">
                   <h3 className="font-semibold text-foreground mb-3">Client</h3>
@@ -393,7 +386,6 @@ const PurchaseOrderManagement = () => {
                 )}
               </div>
 
-              {/* Tracking Number */}
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Număr de Tracking</label>
                 <div className="flex gap-2">
@@ -417,7 +409,6 @@ const PurchaseOrderManagement = () => {
                 )}
               </div>
 
-              {/* IMEI Inputs (admin-only, visible to user read-only after save) */}
               <div className="space-y-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-xl p-4">
                 <label className="text-sm font-medium text-foreground">
                   IMEI dispozitive ({imeiInputs.length})
@@ -457,7 +448,6 @@ const PurchaseOrderManagement = () => {
                 )}
               </div>
 
-              {/* Notes */}
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Note Interne</label>
                 <Textarea
@@ -476,7 +466,6 @@ const PurchaseOrderManagement = () => {
                 </Button>
               </div>
 
-              {/* Send Notification Toggle */}
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="sendNotification"
@@ -488,7 +477,6 @@ const PurchaseOrderManagement = () => {
                 </label>
               </div>
 
-              {/* Status Update */}
               <div className="space-y-3">
                 <h3 className="font-semibold text-foreground">Actualizare Status</h3>
                 <div className="flex flex-wrap gap-2">
